@@ -1,0 +1,35 @@
+# Raspberry Pi 4, 64-bit Raspberry Pi OS. Expects a .env beside this file
+# with LOCAL_STORAGE_PATH, USER, TZ (created by setup.sh).
+# privileged: BLE, USB mount visibility, and Gateway > Clock.
+# linux/arm64 only. No Watchtower — offline units do not poll a registry.
+services:
+  hublink-outpost:
+    image: neurotechhub/hublink-outpost:latest
+    platform: linux/arm64
+    container_name: hublink-outpost
+    restart: always
+    privileged: true
+    network_mode: host
+    stop_grace_period: 30s
+    stop_signal: SIGTERM
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ${LOCAL_STORAGE_PATH}:${LOCAL_STORAGE_PATH}
+      - /dev:/dev:ro
+      - /run/udev:/run/udev:ro
+      - /media:/media:rshared
+      - /var/run/dbus:/var/run/dbus
+      - /var/run/bluetooth:/var/run/bluetooth
+    environment:
+      - ENVIRONMENT=prod
+      - LOCAL_STORAGE_PATH=${LOCAL_STORAGE_PATH}
+      - MEDIA_STORAGE_PATH=/media/${USER}/HUBLINK
+      - OUTPOST_PORT=8080
+      - TZ=${TZ}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s

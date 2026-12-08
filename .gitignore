@@ -1,0 +1,38 @@
+# Logs
+*.log
+logs/
+
+# Local env (created on the Pi by setup.sh)
+.env
+
+# System files - macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# System files - Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# IDE
+.vscode/*
+.idea/
+*.iml
+*.code-workspace
+
+# Temporary
+tmp/
+temp/
+*.tmp
