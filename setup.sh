@@ -205,6 +205,85 @@ install_desktop_update() {
 
 install_desktop_update
 
+# BlueZ before 5.88 can leave bluetoothd stuck after a scan stops
+# (bluez/bluez#807). Trixie ships 5.82, and Debian's 5.88 package needs a
+# newer glibc than Trixie has, so build 5.88 when the host daemon is older.
+BLUEZ_MIN="5.88"
+BLUEZ_SHA256="6952c39eb5f8b0ee712cc50ab3bcff03be17c410dd97ca640f4849d9a1653ba3"
+
+host_bluez_version() {
+    local bin="/usr/libexec/bluetooth/bluetoothd"
+    [ -x "$bin" ] || bin=$(command -v bluetoothd || true)
+    [ -n "$bin" ] || return 0
+    "$bin" --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1
+}
+
+version_at_least() {
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+}
+
+hold_distro_bluez_if_older() {
+    local packaged
+    packaged=$(dpkg-query -W -f='${Version}' bluez 2>/dev/null || true)
+    packaged=${packaged%%-*}
+    if [ -n "$packaged" ] && ! version_at_least "$packaged" "$BLUEZ_MIN"; then
+        apt-mark hold bluez libbluetooth3 >> "$log_file" 2>&1 || true
+        echo "Holding the distro bluez packages so apt cannot replace $BLUEZ_MIN." | tee -a "$log_file"
+    fi
+}
+
+ensure_host_bluez() {
+    local current build
+    current=$(host_bluez_version)
+    if [ -n "$current" ] && version_at_least "$current" "$BLUEZ_MIN"; then
+        echo "Host BlueZ $current is new enough." | tee -a "$log_file"
+        hold_distro_bluez_if_older
+        return
+    fi
+
+    echo "Host BlueZ is ${current:-missing}; building BlueZ $BLUEZ_MIN." | tee -a "$log_file"
+    apt-get update >> "$log_file" 2>&1
+    apt-get install -y build-essential pkg-config libglib2.0-dev libdbus-1-dev \
+        libudev-dev libreadline-dev libical-dev libdw-dev libasound2-dev >> "$log_file" 2>&1
+
+    build=$(mktemp -d)
+    curl -fsSL "https://www.kernel.org/pub/linux/bluetooth/bluez-${BLUEZ_MIN}.tar.xz" \
+        -o "$build/bluez.tar.xz"
+    echo "$BLUEZ_SHA256  $build/bluez.tar.xz" | sha256sum -c - >> "$log_file"
+    tar -xJf "$build/bluez.tar.xz" -C "$build"
+    (
+        cd "$build/bluez-${BLUEZ_MIN}"
+        # Keep Debian's bluetooth.service and install the daemon where it points.
+        ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
+            --libdir=/usr/lib --enable-library --disable-systemd \
+            --with-dbusconfdir=/usr/share >> "$log_file" 2>&1
+        make -j"$(nproc)" >> "$log_file" 2>&1
+        make install >> "$log_file" 2>&1
+    )
+    rm -rf "$build"
+    ldconfig
+    # Debian also ships the same daemon at /usr/sbin/bluetoothd.
+    if [ -e /usr/sbin/bluetoothd ]; then
+        install -m 755 /usr/libexec/bluetooth/bluetoothd /usr/sbin/bluetoothd
+    fi
+
+    systemctl daemon-reload
+    systemctl restart bluetooth
+    current=$(host_bluez_version)
+    if [ -z "$current" ] || ! version_at_least "$current" "$BLUEZ_MIN"; then
+        echo "BlueZ upgrade failed: host bluetoothd is ${current:-missing}, need $BLUEZ_MIN. See $log_file" | tee -a "$log_file"
+        exit 1
+    fi
+    if ! systemctl is-active --quiet bluetooth; then
+        echo "bluetooth.service did not start after the BlueZ upgrade. See $log_file" | tee -a "$log_file"
+        exit 1
+    fi
+    hold_distro_bluez_if_older
+    echo "Host BlueZ is now $current." | tee -a "$log_file"
+}
+
+ensure_host_bluez
+
 echo "Disabling the desktop keyring..." | tee -a "$log_file"
 install -m 755 "$INSTALL_PATH/host/disable-keyring.sh" "$HOST_LIB/disable-keyring.sh"
 "$HOST_LIB/disable-keyring.sh" "$PI_USER" | tee -a "$log_file"

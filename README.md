@@ -17,7 +17,8 @@ This script will:
 5. Mount a `HUBLINK` USB volume at `/media/<user>/HUBLINK` and share `/media` with the container
 6. Disable the desktop keyring for the Pi login user
 7. Add an **Update Outpost** desktop action
-8. Pull `neurotechhub/hublink-outpost:latest` and start the container
+8. Make sure the host Bluetooth daemon is BlueZ 5.88 or newer
+9. Pull `neurotechhub/hublink-outpost:latest` and start the container
 
 After install, open `http://<pi-ip>:8080`. Log out and back in once so your user is in the `docker` group.
 
@@ -38,6 +39,12 @@ You can use [Hublink-CardFormatter](https://github.com/Neurotech-Hub/Hublink-Car
 
 Setup disables GNOME Keyring for the Pi login user: autostart entries are hidden, the user units are masked, LightDM PAM lines are commented, and Chromium is pointed at the basic password store. That keeps the unlock dialog off appliance desktops, including autologin.
 
+### BlueZ
+
+Outpost talks to the host `bluetoothd`, not to the BlueZ package inside the image. BlueZ before 5.88 can get stuck after a scan stops, and collection then fails until `bluetoothd` is restarted. Raspberry Pi OS based on Trixie ships 5.82. Setup reads `/usr/libexec/bluetooth/bluetoothd --version`. If that is older than 5.88, it builds BlueZ 5.88 from the kernel.org release, installs it over the distro daemon, and restarts `bluetooth`. Debian's own 5.88 package needs a newer glibc than Trixie has, so setup does not install that package and does not switch the OS to testing.
+
+After a source install, setup holds `bluez` and `libbluetooth3` when the distro package is still older than 5.88, so `apt upgrade` cannot put the old daemon back. The **Update Outpost** action only updates the container. Re-run setup to check or repair the host daemon.
+
 ### Environment (created by setup)
 
 ```env
@@ -53,7 +60,7 @@ Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH` from `.env`, and `OUTPOST_
 
 Use the **Update Outpost** desktop action. It opens a terminal and runs `docker compose pull && docker compose up -d` in `/opt/hublink-outpost`.
 
-Re-run the one-liner (fresh clone + pull + up). That also refreshes the USB mount helpers, keyring settings, and desktop action.
+Re-run the one-liner (fresh clone + pull + up). That also refreshes the USB mount helpers, keyring settings, desktop action, and the host BlueZ check.
 
 Or, for the container only:
 
