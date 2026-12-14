@@ -246,6 +246,12 @@ ensure_host_bluez() {
     apt-get install -y build-essential pkg-config libglib2.0-dev libdbus-1-dev \
         libudev-dev libreadline-dev libical-dev libdw-dev libasound2-dev >> "$log_file" 2>&1
 
+    # Debian's libudev.pc leaves udevdir empty, and there is no udev.pc, so
+    # BlueZ's own lookup fails. Pass the directory explicitly.
+    local udev_dir
+    udev_dir=$(pkg-config --variable=udevdir libudev 2>/dev/null || true)
+    [ -n "$udev_dir" ] || udev_dir=/usr/lib/udev
+
     build=$(mktemp -d)
     curl -fsSL "https://www.kernel.org/pub/linux/bluetooth/bluez-${BLUEZ_MIN}.tar.xz" \
         -o "$build/bluez.tar.xz"
@@ -254,9 +260,14 @@ ensure_host_bluez() {
     (
         cd "$build/bluez-${BLUEZ_MIN}"
         # Keep Debian's bluetooth.service and install the daemon where it points.
+        # gcc 14 defaults to C23, where ad.c's "return false" from a pointer
+        # function is an error, so build with the GNU C17 dialect.
+        CFLAGS="-O2 -std=gnu17" \
         ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
             --libdir=/usr/lib --enable-library --disable-systemd \
-            --with-dbusconfdir=/usr/share >> "$log_file" 2>&1
+            --with-dbusconfdir=/usr/share \
+            --with-udevdir="$udev_dir" \
+            >> "$log_file" 2>&1
         make -j"$(nproc)" >> "$log_file" 2>&1
         make install >> "$log_file" 2>&1
     )

@@ -41,7 +41,7 @@ Setup disables GNOME Keyring for the Pi login user: autostart entries are hidden
 
 ### BlueZ
 
-Outpost talks to the host `bluetoothd`, not to the BlueZ package inside the image. BlueZ before 5.88 can get stuck after a scan stops, and collection then fails until `bluetoothd` is restarted. Raspberry Pi OS based on Trixie ships 5.82. Setup reads `/usr/libexec/bluetooth/bluetoothd --version`. If that is older than 5.88, it builds BlueZ 5.88 from the kernel.org release, installs it over the distro daemon, and restarts `bluetooth`. Debian's own 5.88 package needs a newer glibc than Trixie has, so setup does not install that package and does not switch the OS to testing.
+Outpost talks to the host `bluetoothd`, not to the BlueZ package inside the image. BlueZ before 5.88 can get stuck after a scan stops, and collection then fails until `bluetoothd` is restarted. Raspberry Pi OS based on Trixie ships 5.82. Setup reads `/usr/libexec/bluetooth/bluetoothd --version`. If that is older than 5.88, it builds BlueZ 5.88 from the kernel.org release with `-std=gnu17` (gcc 14's default C23 mode rejects one pointer return in that release), installs it over the distro daemon, and restarts `bluetooth`. Debian's own 5.88 package needs a newer glibc than Trixie has, so setup does not install that package and does not switch the OS to testing.
 
 After a source install, setup holds `bluez` and `libbluetooth3` when the distro package is still older than 5.88, so `apt upgrade` cannot put the old daemon back. The **Update Outpost** action only updates the container. Re-run setup to check or repair the host daemon.
 
