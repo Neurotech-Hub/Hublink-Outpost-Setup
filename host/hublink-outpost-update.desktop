@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Update Outpost
+Comment=Pull the latest Outpost image and restart the container
+Exec=/usr/local/lib/hublink-outpost/update-outpost.sh
+Icon=system-software-update
+Terminal=true
+Categories=System;
+StartupNotify=true

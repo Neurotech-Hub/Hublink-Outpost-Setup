@@ -178,6 +178,33 @@ install_host_media() {
 
 install_host_media
 
+install_desktop_update() {
+    echo "Installing the Update Outpost desktop action..." | tee -a "$log_file"
+    local home desktop_dir desktop_file
+    home=$(getent passwd "$PI_USER" | cut -d: -f6)
+    desktop_dir="$home/Desktop"
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        desktop_dir=$(sudo -u "$PI_USER" xdg-user-dir DESKTOP 2>/dev/null || echo "$home/Desktop")
+    fi
+
+    install -m 755 "$INSTALL_PATH/host/update-outpost.sh" "$HOST_LIB/update-outpost.sh"
+    install -m 644 "$INSTALL_PATH/host/hublink-outpost-update.desktop" /usr/share/applications/hublink-outpost-update.desktop
+
+    install -d -o "$PI_USER" -g "$PI_USER" -m 755 "$home/.local/share/applications"
+    install -o "$PI_USER" -g "$PI_USER" -m 644 \
+        "$INSTALL_PATH/host/hublink-outpost-update.desktop" \
+        "$home/.local/share/applications/hublink-outpost-update.desktop"
+
+    install -d -o "$PI_USER" -g "$PI_USER" -m 755 "$desktop_dir"
+    desktop_file="$desktop_dir/Update Outpost.desktop"
+    install -o "$PI_USER" -g "$PI_USER" -m 755 \
+        "$INSTALL_PATH/host/hublink-outpost-update.desktop" \
+        "$desktop_file"
+    sudo -u "$PI_USER" gio set "$desktop_file" metadata::trusted true >/dev/null 2>&1 || true
+}
+
+install_desktop_update
+
 echo "Disabling the desktop keyring..." | tee -a "$log_file"
 install -m 755 "$INSTALL_PATH/host/disable-keyring.sh" "$HOST_LIB/disable-keyring.sh"
 "$HOST_LIB/disable-keyring.sh" "$PI_USER" | tee -a "$log_file"
@@ -216,5 +243,5 @@ echo "Installation complete! Please log out and back in for group changes to tak
 echo "Web UI: http://localhost:$APP_PORT (or http://<pi-ip>:$APP_PORT)" | tee -a "$log_file"
 echo "Image: $IMAGE_NAME" | tee -a "$log_file"
 echo "USB data: $MEDIA_STORAGE_PATH when a drive labeled HUBLINK is connected." | tee -a "$log_file"
-echo "No automatic image updates. To update: re-run this script, or:" | tee -a "$log_file"
+echo "No automatic image updates. Use the Update Outpost desktop action, re-run this script, or:" | tee -a "$log_file"
 echo "  cd $INSTALL_PATH && sudo git pull && docker compose pull && docker compose up -d" | tee -a "$log_file"

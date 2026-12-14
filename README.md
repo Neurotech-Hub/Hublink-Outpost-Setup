@@ -16,7 +16,8 @@ This script will:
 4. Write a `.env` (`LOCAL_STORAGE_PATH`, `USER`, `MEDIA_STORAGE_PATH`, `TZ`)
 5. Mount a `HUBLINK` USB volume at `/media/<user>/HUBLINK` and share `/media` with the container
 6. Disable the desktop keyring for the Pi login user
-7. Pull `neurotechhub/hublink-outpost:latest` and start the container
+7. Add an **Update Outpost** desktop action
+8. Pull `neurotechhub/hublink-outpost:latest` and start the container
 
 After install, open `http://<pi-ip>:8080`. Log out and back in once so your user is in the `docker` group.
 
@@ -50,7 +51,9 @@ Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH` from `.env`, and `OUTPOST_
 
 ## Updating
 
-Re-run the one-liner (fresh clone + pull + up). That also refreshes the USB mount helpers and keyring settings.
+Use the **Update Outpost** desktop action. It opens a terminal and runs `docker compose pull && docker compose up -d` in `/opt/hublink-outpost`.
+
+Re-run the one-liner (fresh clone + pull + up). That also refreshes the USB mount helpers, keyring settings, and desktop action.
 
 Or, for the container only:
 
