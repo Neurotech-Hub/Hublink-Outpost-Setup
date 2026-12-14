@@ -1,0 +1,8 @@
+[Unit]
+Description=Mount the HUBLINK USB volume for Outpost
+After=local-fs.target hublink-media-share.service
+Wants=hublink-media-share.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/hublink-outpost/mount-hublink-media.sh

@@ -1,0 +1,4 @@
+# Mount a volume labeled HUBLINK at /media/<user>/HUBLINK for Outpost.
+# Partitioned sticks and whole-disk filesystems are both handled.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", ENV{ID_FS_LABEL}=="HUBLINK", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hublink-usb-media.service"
+ACTION=="remove", SUBSYSTEM=="block", RUN+="/usr/local/lib/hublink-outpost/umount-hublink-media.sh"

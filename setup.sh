@@ -7,6 +7,7 @@ INSTALL_PATH="/opt/hublink-outpost"
 IMAGE_NAME="neurotechhub/hublink-outpost:latest"
 APP_PORT="8080"
 SETUP_REPO="https://github.com/Neurotech-Hub/Hublink-Outpost-Setup.git"
+HOST_LIB="/usr/local/lib/hublink-outpost"
 
 # Check if running as root
 if [ "$EUID" -ne 0 ]; then
@@ -14,7 +15,32 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
+# Desktop user that owns the USB automount. curl | sudo bash has no tty, so
+# logname is unreliable; prefer SUDO_USER, then uid 1000 (the first Pi user).
+resolve_pi_user() {
+    local candidate=""
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+        candidate="$SUDO_USER"
+    fi
+    if [ -z "$candidate" ]; then
+        candidate=$(logname 2>/dev/null || true)
+    fi
+    if [ -z "$candidate" ] || [ "$candidate" = "root" ]; then
+        candidate=$(getent passwd 1000 | cut -d: -f1)
+    fi
+    if [ -z "$candidate" ] || ! id "$candidate" >/dev/null 2>&1; then
+        echo "Could not determine the Pi login user for /media/<user>/HUBLINK" | tee -a "$log_file"
+        exit 1
+    fi
+    echo "$candidate"
+}
+
+PI_USER=$(resolve_pi_user)
+MEDIA_STORAGE_PATH="/media/${PI_USER}/HUBLINK"
+
 echo "Starting Hublink Outpost installation..." | tee -a "$log_file"
+echo "Pi user: $PI_USER" | tee -a "$log_file"
+echo "USB media path: $MEDIA_STORAGE_PATH" | tee -a "$log_file"
 
 # Stop any existing outpost containers first (only hublink-outpost)
 if command -v docker &> /dev/null && systemctl is-active --quiet docker; then
@@ -63,7 +89,8 @@ echo "Repository cloned successfully" | tee -a "$log_file"
 echo "Creating environment configuration..." | tee -a "$log_file"
 {
     echo "LOCAL_STORAGE_PATH=$INSTALL_PATH"
-    echo "USER=$(logname)"
+    echo "USER=$PI_USER"
+    echo "MEDIA_STORAGE_PATH=$MEDIA_STORAGE_PATH"
     echo "TZ=$(cat /etc/timezone 2>/dev/null || echo America/Chicago)"
 } > .env
 
@@ -81,7 +108,7 @@ fi
 
 # Add current user to docker group
 echo "Adding user to docker group..." | tee -a "$log_file"
-usermod -aG docker "$SUDO_USER"
+usermod -aG docker "$PI_USER"
 
 # Prefer the Compose plugin; fall back to standalone docker-compose
 compose() {
@@ -108,6 +135,18 @@ echo "Verifying installations..." | tee -a "$log_file"
 docker --version | tee -a "$log_file"
 compose version 2>/dev/null | tee -a "$log_file" || docker-compose --version | tee -a "$log_file"
 
+# systemd MountFlags=slave hides later USB mounts from containers.
+if systemctl cat docker.service 2>/dev/null | grep -q 'MountFlags=slave'; then
+    echo "Setting Docker mount propagation to shared..." | tee -a "$log_file"
+    mkdir -p /etc/systemd/system/docker.service.d
+    cat > /etc/systemd/system/docker.service.d/hublink-mount-propagation.conf <<'EOF'
+[Service]
+MountFlags=shared
+EOF
+    systemctl daemon-reload
+    systemctl restart docker
+fi
+
 # Ensure Docker is running
 systemctl enable docker
 systemctl start docker || true
@@ -115,6 +154,28 @@ if ! docker info &> /dev/null; then
     echo "Error: Docker is not running" | tee -a "$log_file"
     exit 1
 fi
+
+install_host_media() {
+    echo "Installing USB media mount helpers..." | tee -a "$log_file"
+    mkdir -p "$HOST_LIB"
+    install -m 755 "$INSTALL_PATH/host/share-media-mounts.sh" "$HOST_LIB/share-media-mounts.sh"
+    install -m 755 "$INSTALL_PATH/host/mount-hublink-media.sh" "$HOST_LIB/mount-hublink-media.sh"
+    install -m 755 "$INSTALL_PATH/host/umount-hublink-media.sh" "$HOST_LIB/umount-hublink-media.sh"
+    install -m 644 "$INSTALL_PATH/host/hublink-media-share.service" /etc/systemd/system/hublink-media-share.service
+    install -m 644 "$INSTALL_PATH/host/hublink-usb-media.service" /etc/systemd/system/hublink-usb-media.service
+    install -m 644 "$INSTALL_PATH/host/99-hublink-media.rules" /etc/udev/rules.d/99-hublink-media.rules
+    systemctl daemon-reload
+    systemctl enable --now hublink-media-share.service
+    udevadm control --reload-rules
+    udevadm trigger --subsystem-match=block --action=add || true
+    "$HOST_LIB/mount-hublink-media.sh" | tee -a "$log_file" || true
+}
+
+install_host_media
+
+echo "Disabling the desktop keyring..." | tee -a "$log_file"
+install -m 755 "$INSTALL_PATH/host/disable-keyring.sh" "$HOST_LIB/disable-keyring.sh"
+"$HOST_LIB/disable-keyring.sh" "$PI_USER" | tee -a "$log_file"
 
 # Start the services
 echo "Starting Hublink Outpost..." | tee -a "$log_file"
@@ -124,8 +185,8 @@ source .env
 set +a
 
 compose pull | tee -a "$log_file"
-su - "$SUDO_USER" -c "cd $INSTALL_PATH && (docker compose up -d 2>/dev/null || docker-compose up -d)" \
-    || compose up -d | tee -a "$log_file"
+# Run compose as root so interpolation uses .env, not a login-shell USER.
+compose up -d | tee -a "$log_file"
 
 sleep 5
 if docker ps --format "{{.Names}}" | grep -q "^hublink-outpost$"; then
@@ -135,9 +196,20 @@ else
     exit 1
 fi
 
+if findmnt -n "$MEDIA_STORAGE_PATH" >/dev/null 2>&1; then
+    echo "USB media is mounted at $MEDIA_STORAGE_PATH" | tee -a "$log_file"
+    if docker exec hublink-outpost python3 -c "import os,sys; p=os.environ.get('MEDIA_STORAGE_PATH',''); sys.exit(0 if p and os.path.ismount(p) else 1)"; then
+        echo "Container sees $MEDIA_STORAGE_PATH as a mounted drive" | tee -a "$log_file"
+    else
+        echo "Container does not yet see $MEDIA_STORAGE_PATH as a mount. Replug the USB drive or reboot." | tee -a "$log_file"
+    fi
+else
+    echo "No HUBLINK mount at $MEDIA_STORAGE_PATH yet. Plug in a drive labeled HUBLINK." | tee -a "$log_file"
+fi
+
 echo "Installation complete! Please log out and back in for group changes to take effect." | tee -a "$log_file"
 echo "Web UI: http://localhost:$APP_PORT (or http://<pi-ip>:$APP_PORT)" | tee -a "$log_file"
 echo "Image: $IMAGE_NAME" | tee -a "$log_file"
-echo "USB data: /media/\$USER/HUBLINK when a drive labeled HUBLINK is connected." | tee -a "$log_file"
+echo "USB data: $MEDIA_STORAGE_PATH when a drive labeled HUBLINK is connected." | tee -a "$log_file"
 echo "No automatic image updates. To update: re-run this script, or:" | tee -a "$log_file"
 echo "  cd $INSTALL_PATH && sudo git pull && docker compose pull && docker compose up -d" | tee -a "$log_file"

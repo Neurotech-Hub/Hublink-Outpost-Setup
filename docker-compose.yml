@@ -1,7 +1,8 @@
 # Raspberry Pi 4, 64-bit Raspberry Pi OS. Expects a .env beside this file
-# with LOCAL_STORAGE_PATH, USER, TZ (created by setup.sh).
+# with LOCAL_STORAGE_PATH, USER, MEDIA_STORAGE_PATH, TZ (created by setup.sh).
 # privileged: BLE, USB mount visibility, and Gateway > Clock.
 # linux/arm64 only. No Watchtower — offline units do not poll a registry.
+# /media is rshared so a HUBLINK mount that appears after start is visible.
 services:
   hublink-outpost:
     image: neurotechhub/hublink-outpost:latest
@@ -27,7 +28,7 @@ services:
     environment:
       - ENVIRONMENT=prod
       - LOCAL_STORAGE_PATH=${LOCAL_STORAGE_PATH}
-      - MEDIA_STORAGE_PATH=/media/${USER}/HUBLINK
+      - MEDIA_STORAGE_PATH=${MEDIA_STORAGE_PATH:-/media/${USER}/HUBLINK}
       - OUTPOST_PORT=8080
       - TZ=${TZ}
     healthcheck:

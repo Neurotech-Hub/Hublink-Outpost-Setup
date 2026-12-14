@@ -13,33 +13,46 @@ This script will:
 1. Install into `/opt/hublink-outpost`
 2. Clone this repository’s compose files
 3. Install Docker (and Compose) if needed
-4. Write a `.env` (`LOCAL_STORAGE_PATH`, `USER`, `TZ`)
-5. Pull `neurotechhub/hublink-outpost:latest` and start the container
+4. Write a `.env` (`LOCAL_STORAGE_PATH`, `USER`, `MEDIA_STORAGE_PATH`, `TZ`)
+5. Mount a `HUBLINK` USB volume at `/media/<user>/HUBLINK` and share `/media` with the container
+6. Disable the desktop keyring for the Pi login user
+7. Pull `neurotechhub/hublink-outpost:latest` and start the container
 
 After install, open `http://<pi-ip>:8080`. Log out and back in once so your user is in the `docker` group.
+
+Appliance images use the user `hublink`, so the drive is `/media/hublink/HUBLINK`. Setup detects the Pi login user, so the same installer works when that account has a different name.
 
 ### USB drive
 
 1. Label the stick `HUBLINK` (FAT32 or ext4).
-2. Mount appears at `/media/<user>/HUBLINK`.
+2. Setup mounts it at `/media/<user>/HUBLINK`. On the usual `hublink` account that path is `/media/hublink/HUBLINK`.
 3. Settings live in `hublink.json` on the stick; collected files under `data/`.
 4. SQLite and scan staging stay on the Pi under `/opt/hublink-outpost`.
 
+Outpost accepts the path only when it is a real mount. A leftover folder at that location is moved aside (`HUBLINK.folder-<timestamp>`) and the drive is mounted in its place. udev remounts the stick when it is plugged in after boot.
+
 You can use [Hublink-CardFormatter](https://github.com/Neurotech-Hub/Hublink-CardFormatter) to prepare the stick.
+
+### Keyring
+
+Setup disables GNOME Keyring for the Pi login user: autostart entries are hidden, the user units are masked, LightDM PAM lines are commented, and Chromium is pointed at the basic password store. That keeps the unlock dialog off appliance desktops, including autologin.
 
 ### Environment (created by setup)
 
 ```env
 LOCAL_STORAGE_PATH=/opt/hublink-outpost
 USER=<pi username>
+MEDIA_STORAGE_PATH=/media/<pi username>/HUBLINK
 TZ=<from /etc/timezone>
 ```
 
-Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH=/media/${USER}/HUBLINK`, and `OUTPOST_PORT=8080`.
+Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH` from `.env`, and `OUTPOST_PORT=8080`.
 
 ## Updating
 
-Re-run the one-liner (fresh clone + pull + up), or:
+Re-run the one-liner (fresh clone + pull + up). That also refreshes the USB mount helpers and keyring settings.
+
+Or, for the container only:
 
 ```bash
 cd /opt/hublink-outpost
@@ -67,6 +80,7 @@ There is **no Watchtower**. Offline units do not poll a registry. Alternatives:
 docker ps | grep hublink-outpost
 docker logs -f hublink-outpost
 cd /opt/hublink-outpost && docker compose restart
+findmnt /media/$USER/HUBLINK
 ls /media/$USER/HUBLINK
 curl -f http://localhost:8080/health
 ```
@@ -75,5 +89,6 @@ curl -f http://localhost:8080/health
 
 - Image is **linux/arm64** only (`platform: linux/arm64` in compose).
 - Container runs **privileged** with host networking for BlueZ and USB mounts.
+- `/media` is bind-mounted `rshared` after setup marks the host mount shared, so a drive plugged in after the container starts still appears inside it.
 - Gateway > Clock needs `cap_sys_time` (baked into the image) plus privileged mode.
 - This setup does **not** mount `docker.sock`; there is no in-UI container restart.
