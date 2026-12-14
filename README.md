@@ -29,7 +29,7 @@ Appliance images use the user `hublink`, so the drive is `/media/hublink/HUBLINK
 3. Settings live in `hublink.json` on the stick; collected files under `data/`.
 4. SQLite and scan staging stay on the Pi under `/opt/hublink-outpost`.
 
-Outpost accepts the path only when it is a real mount. A leftover folder at that location is moved aside (`HUBLINK.folder-<timestamp>`) and the drive is mounted in its place. udev remounts the stick when it is plugged in after boot.
+Outpost accepts the path only when it is a real mount. Setup keeps one mount at that path: unplugging the stick unmounts it, and plugging it back in reuses the same `HUBLINK` mount. A leftover folder at that location is moved aside (`HUBLINK.folder-<timestamp>`) and the drive is mounted in its place.
 
 You can use [Hublink-CardFormatter](https://github.com/Neurotech-Hub/Hublink-CardFormatter) to prepare the stick.
 
@@ -89,6 +89,6 @@ curl -f http://localhost:8080/health
 
 - Image is **linux/arm64** only (`platform: linux/arm64` in compose).
 - Container runs **privileged** with host networking for BlueZ and USB mounts.
-- `/media` is bind-mounted `rshared` after setup marks the host mount shared, so a drive plugged in after the container starts still appears inside it.
+- `/media` is bind-mounted `rshared` so a drive plugged in after the container starts still appears inside it, and an unplug disappears from the container as well.
 - Gateway > Clock needs `cap_sys_time` (baked into the image) plus privileged mode.
 - This setup does **not** mount `docker.sock`; there is no in-UI container restart.

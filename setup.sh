@@ -158,6 +158,7 @@ fi
 install_host_media() {
     echo "Installing USB media mount helpers..." | tee -a "$log_file"
     mkdir -p "$HOST_LIB"
+    install -m 755 "$INSTALL_PATH/host/hublink-media-common.sh" "$HOST_LIB/hublink-media-common.sh"
     install -m 755 "$INSTALL_PATH/host/share-media-mounts.sh" "$HOST_LIB/share-media-mounts.sh"
     install -m 755 "$INSTALL_PATH/host/mount-hublink-media.sh" "$HOST_LIB/mount-hublink-media.sh"
     install -m 755 "$INSTALL_PATH/host/umount-hublink-media.sh" "$HOST_LIB/umount-hublink-media.sh"
@@ -166,9 +167,13 @@ install_host_media() {
     install -m 644 "$INSTALL_PATH/host/99-hublink-media.rules" /etc/udev/rules.d/99-hublink-media.rules
     systemctl daemon-reload
     systemctl enable --now hublink-media-share.service
+    systemctl enable hublink-usb-media.service
     udevadm control --reload-rules
-    udevadm trigger --subsystem-match=block --action=add || true
-    "$HOST_LIB/mount-hublink-media.sh" | tee -a "$log_file" || true
+    if [ -e /dev/disk/by-label/HUBLINK ]; then
+        systemctl start hublink-usb-media.service || "$HOST_LIB/mount-hublink-media.sh" | tee -a "$log_file" || true
+    else
+        "$HOST_LIB/umount-hublink-media.sh" | tee -a "$log_file" || true
+    fi
 }
 
 install_host_media
@@ -196,7 +201,7 @@ else
     exit 1
 fi
 
-if findmnt -n "$MEDIA_STORAGE_PATH" >/dev/null 2>&1; then
+if mountpoint -q "$MEDIA_STORAGE_PATH"; then
     echo "USB media is mounted at $MEDIA_STORAGE_PATH" | tee -a "$log_file"
     if docker exec hublink-outpost python3 -c "import os,sys; p=os.environ.get('MEDIA_STORAGE_PATH',''); sys.exit(0 if p and os.path.ismount(p) else 1)"; then
         echo "Container sees $MEDIA_STORAGE_PATH as a mounted drive" | tee -a "$log_file"

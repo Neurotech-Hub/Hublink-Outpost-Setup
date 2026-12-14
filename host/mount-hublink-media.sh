@@ -1,33 +1,11 @@
 #!/bin/bash
-# Mount the USB volume labeled HUBLINK at /media/<user>/HUBLINK.
-# Outpost treats a plain folder as "no drive"; this path must be a real mount.
+# Keep exactly one live HUBLINK mount at /media/<user>/HUBLINK.
 set -euo pipefail
 
-ENV_FILE="/opt/hublink-outpost/.env"
-LABEL="HUBLINK"
-LOG_TAG="hublink-usb-media"
+# shellcheck disable=SC1091
+source /usr/local/lib/hublink-outpost/hublink-media-common.sh
 
-log() {
-    echo "$LOG_TAG: $*"
-    logger -t "$LOG_TAG" "$*" 2>/dev/null || true
-}
-
-if [ ! -f "$ENV_FILE" ]; then
-    log "missing $ENV_FILE"
-    exit 1
-fi
-
-MEDIA_USER=$(awk -F= '/^USER=/{print $2; exit}' "$ENV_FILE")
-MEDIA_PATH=$(awk -F= '/^MEDIA_STORAGE_PATH=/{print $2; exit}' "$ENV_FILE")
-
-if [ -z "$MEDIA_USER" ]; then
-    log "USER is empty in $ENV_FILE"
-    exit 1
-fi
-
-if [ -z "$MEDIA_PATH" ]; then
-    MEDIA_PATH="/media/${MEDIA_USER}/HUBLINK"
-fi
+load_media_env
 
 if ! id "$MEDIA_USER" >/dev/null 2>&1; then
     log "user $MEDIA_USER does not exist"
@@ -39,26 +17,24 @@ gid=$(id -g "$MEDIA_USER")
 
 /usr/local/lib/hublink-outpost/share-media-mounts.sh
 
-dev=""
-if [ -e "/dev/disk/by-label/${LABEL}" ]; then
-    dev=$(readlink -f "/dev/disk/by-label/${LABEL}")
-elif command -v blkid >/dev/null 2>&1; then
-    dev=$(blkid -L "$LABEL" || true)
-fi
+dev=$(hublink_dev || true)
+cleanup_stale_hublink_mounts "$dev"
 
-if [ -z "$dev" ] || [ ! -b "$dev" ]; then
+if [ -z "$dev" ]; then
     log "no block device labeled ${LABEL}"
     exit 0
 fi
 
 mkdir -p "$(dirname "$MEDIA_PATH")"
 
-already=""
-if findmnt -n "$MEDIA_PATH" >/dev/null 2>&1; then
-    already=$(findmnt -n -o SOURCE "$MEDIA_PATH" || true)
-    log "${MEDIA_PATH} is already a mount (${already})"
+if is_mountpoint "$MEDIA_PATH" && source_is_live "$(mount_source "$MEDIA_PATH")" "$dev"; then
+    log "${MEDIA_PATH} already mounted from ${dev}"
     mount --make-rshared "$MEDIA_PATH" || true
     exit 0
+fi
+
+if is_mountpoint "$MEDIA_PATH"; then
+    unmount_path "$MEDIA_PATH"
 fi
 
 if [ -e "$MEDIA_PATH" ] && [ ! -d "$MEDIA_PATH" ]; then
@@ -66,36 +42,57 @@ if [ -e "$MEDIA_PATH" ] && [ ! -d "$MEDIA_PATH" ]; then
     exit 1
 fi
 
-# A leftover folder (Docker, a failed automount, or writes to the SD card)
-# hides the USB volume. Move it aside so the drive can mount at this path.
+# A leftover folder hides the USB volume. Move it aside so this path can be reused.
 if [ -d "$MEDIA_PATH" ] && [ -n "$(ls -A "$MEDIA_PATH" 2>/dev/null || true)" ]; then
     backup="${MEDIA_PATH}.folder-$(date +%Y%m%d%H%M%S)"
     log "moving leftover folder ${MEDIA_PATH} to ${backup}"
     mv "$MEDIA_PATH" "$backup"
 fi
 
+# If the desktop automounter already mounted this stick beside the canonical path,
+# move that one mount onto HUBLINK instead of creating another.
+existing_target=""
+while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    if [ "$target" != "$MEDIA_PATH" ]; then
+        existing_target="$target"
+        break
+    fi
+done < <(findmnt -n -o TARGET --source "$dev" || true)
+
 mkdir -p "$MEDIA_PATH"
 
-existing_target=$(findmnt -n -o TARGET --source "$dev" | head -n 1 || true)
-if [ -n "$existing_target" ] && [ "$existing_target" != "$MEDIA_PATH" ]; then
-    log "binding existing mount ${existing_target} to ${MEDIA_PATH}"
-    mount --bind "$existing_target" "$MEDIA_PATH"
-    mount --make-rshared "$MEDIA_PATH" || true
-    exit 0
-fi
-
-fstype=$(blkid -o value -s TYPE "$dev" || true)
-opts="rw"
-case "$fstype" in
-    vfat|fat|msdos|exfat|ntfs|ntfs3)
-        opts="rw,uid=${uid},gid=${gid},umask=000"
-        ;;
-esac
-
-log "mounting ${dev} (${fstype:-auto}) at ${MEDIA_PATH}"
-if [ -n "$fstype" ]; then
-    mount -t "$fstype" -o "$opts" "$dev" "$MEDIA_PATH"
+if [ -n "$existing_target" ]; then
+    log "moving existing mount ${existing_target} to ${MEDIA_PATH}"
+    if is_mountpoint "$MEDIA_PATH"; then
+        unmount_path "$MEDIA_PATH"
+        mkdir -p "$MEDIA_PATH"
+    fi
+    mount --move "$existing_target" "$MEDIA_PATH"
+    rmdir "$existing_target" 2>/dev/null || true
 else
-    mount -o "$opts" "$dev" "$MEDIA_PATH"
+    fstype=$(blkid -o value -s TYPE "$dev" || true)
+    opts="rw"
+    case "$fstype" in
+        vfat|fat|msdos|exfat|ntfs|ntfs3)
+            opts="rw,uid=${uid},gid=${gid},umask=000"
+            ;;
+    esac
+    log "mounting ${dev} (${fstype:-auto}) at ${MEDIA_PATH}"
+    if [ -n "$fstype" ]; then
+        mount -t "$fstype" -o "$opts" "$dev" "$MEDIA_PATH"
+    else
+        mount -o "$opts" "$dev" "$MEDIA_PATH"
+    fi
 fi
+
 mount --make-rshared "$MEDIA_PATH" || true
+
+# Drop any second mount of the same stick so the desktop keeps one drive.
+while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    if [ "$target" != "$MEDIA_PATH" ]; then
+        log "removing extra mount ${target}"
+        unmount_path "$target"
+    fi
+done < <(findmnt -n -o TARGET --source "$dev" || true)

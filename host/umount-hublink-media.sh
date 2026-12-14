@@ -1,28 +1,24 @@
 #!/bin/bash
-# Unmount /media/<user>/HUBLINK when the USB volume is gone.
+# Unmount the HUBLINK stick when it is gone so the next insert can reuse the path.
 set -euo pipefail
 
-ENV_FILE="/opt/hublink-outpost/.env"
-MEDIA_PATH="/media/hublink/HUBLINK"
+# shellcheck disable=SC1091
+source /usr/local/lib/hublink-outpost/hublink-media-common.sh
 
-if [ -f "$ENV_FILE" ]; then
-    configured=$(awk -F= '/^MEDIA_STORAGE_PATH=/{print $2; exit}' "$ENV_FILE")
-    if [ -n "$configured" ]; then
-        MEDIA_PATH="$configured"
+load_media_env
+
+dev=$(hublink_dev || true)
+
+if [ -n "$dev" ] && is_mountpoint "$MEDIA_PATH" && source_is_live "$(mount_source "$MEDIA_PATH")" "$dev"; then
+    # Device is still present and mounted at the canonical path.
+    exit 0
+fi
+
+cleanup_stale_hublink_mounts "$dev"
+
+if is_mountpoint "$MEDIA_PATH"; then
+    src=$(mount_source "$MEDIA_PATH")
+    if [ -z "$dev" ] || ! source_is_live "$src" "$dev"; then
+        unmount_path "$MEDIA_PATH"
     fi
 fi
-
-if ! findmnt -n "$MEDIA_PATH" >/dev/null 2>&1; then
-    exit 0
-fi
-
-source_dev=$(findmnt -n -o SOURCE "$MEDIA_PATH" || true)
-# Keep the mount if the labeled device is still present.
-if [ -e /dev/disk/by-label/HUBLINK ]; then
-    exit 0
-fi
-if [ -n "$source_dev" ] && [ -b "$source_dev" ]; then
-    exit 0
-fi
-
-umount -l "$MEDIA_PATH" || true

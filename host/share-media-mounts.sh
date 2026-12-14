@@ -1,6 +1,6 @@
 #!/bin/bash
-# Make /media a shared mount so USB mounts appear inside the Outpost container.
-# Docker bind propagation (rshared) only works when the host source is shared.
+# Let Docker see later USB mounts without creating extra desktop drives.
+# Binding /media or /media/<user> onto itself shows up as another mounted disk.
 set -euo pipefail
 
 ENV_FILE="/opt/hublink-outpost/.env"
@@ -10,19 +10,32 @@ if [ -f "$ENV_FILE" ]; then
     MEDIA_USER=$(awk -F= '/^USER=/{print $2; exit}' "$ENV_FILE")
 fi
 
+unstack_self_bind() {
+    local path="$1"
+    local src=""
+    while mountpoint -q "$path"; do
+        src=$(findmnt -n -o SOURCE --mountpoint "$path" 2>/dev/null || true)
+        case "$src" in
+            *"[$path]"|*"[$path/"*)
+                umount "$path" 2>/dev/null || umount -l "$path" 2>/dev/null || break
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
+}
+
 mkdir -p /media
-
-# /media is usually a plain directory on /. Bind it onto itself so it can be shared.
-if ! findmnt -n /media >/dev/null 2>&1; then
-    mount --bind /media /media
-fi
-mount --make-rshared /media
-
 if [ -n "$MEDIA_USER" ]; then
-    user_media="/media/${MEDIA_USER}"
-    mkdir -p "$user_media"
-    if ! findmnt -n "$user_media" >/dev/null 2>&1; then
-        mount --bind "$user_media" "$user_media"
-    fi
-    mount --make-rshared "$user_media"
+    mkdir -p "/media/${MEDIA_USER}"
+    unstack_self_bind "/media/${MEDIA_USER}"
 fi
+unstack_self_bind /media
+
+# systemd usually keeps / shared. Docker rshared needs that parent mount shared.
+root_prop=$(findmnt -n -o PROPAGATION / || true)
+case "$root_prop" in
+    *shared*) ;;
+    *) mount --make-rshared / ;;
+esac
