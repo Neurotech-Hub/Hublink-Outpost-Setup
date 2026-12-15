@@ -56,6 +56,10 @@ TZ=<from /etc/timezone>
 
 Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH` from `.env`, and `OUTPOST_PORT=8080`.
 
+### Cloud publishing (optional)
+
+Nothing to edit at install. The Outpost image already carries its cloud app ids. To publish a dashboard for [Outpost Hub](https://neurotech-hub.github.io/OutpostHub/), open `http://<pi-ip>:8080/cloud` on the Gateway, pick one service (Google Drive, Dropbox, or GitHub), and sign in with the lab's own account. For GitHub, first install the Hublink Outpost GitHub App on a public repository the lab owns, then choose that repository on `/cloud`. The data goes to the lab's account or repository, never to a shared one.
+
 ## Updating
 
 Use the **Update Outpost** desktop action. It opens a terminal and runs `docker compose pull && docker compose up -d` in `/opt/hublink-outpost`.
