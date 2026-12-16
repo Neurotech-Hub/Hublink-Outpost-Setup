@@ -58,7 +58,7 @@ Compose sets `ENVIRONMENT=prod`, `MEDIA_STORAGE_PATH` from `.env`, and `OUTPOST_
 
 ### Cloud publishing (optional)
 
-Nothing to edit at install. The Outpost image already carries its cloud app ids. To publish a dashboard for [Outpost Hub](https://neurotech-hub.github.io/OutpostHub/), open `http://<pi-ip>:8080/cloud` on the Gateway, pick one service (Google Drive, Dropbox, or GitHub), and sign in with the lab's own account. For GitHub, first install the Hublink Outpost GitHub App on a public repository the lab owns, then choose that repository on `/cloud`. The data goes to the lab's account or repository, never to a shared one.
+Nothing to edit at install. The Outpost image already carries its cloud app ids. To publish a dashboard for [Outpost Hub](https://outposthub.org/), open `http://<pi-ip>:8080/cloud` on the Gateway, pick one service (Google Drive, Dropbox, or GitHub), and sign in with the lab's own account. For GitHub, first install the Hublink Outpost GitHub App on a public repository the lab owns, then choose that repository on `/cloud`. The data goes to the lab's account or repository, never to a shared one.
 
 ## Updating
 
