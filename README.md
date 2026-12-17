@@ -106,3 +106,11 @@ curl -f http://localhost:8080/health
 - `/media` is bind-mounted `rshared` so a drive plugged in after the container starts still appears inside it, and an unplug disappears from the container as well.
 - Gateway > Clock needs `cap_sys_time` (baked into the image) plus privileged mode.
 - This setup does **not** mount `docker.sock`; there is no in-UI container restart.
+
+## License
+
+The installer scripts and files in this repository are MIT licensed. See [`LICENSE`](LICENSE).
+
+The Outpost Gateway image pulled by setup is proprietary software. Its license, third-party notices, SBOM, and corresponding-source archive are published with each image digest at [outposthub.org/notices/](https://outposthub.org/notices/). This repository is the public release index for those artifacts.
+
+Publication of a new Gateway image waits for institutional approval of the proposed licenses and for the release gate in the Gateway repository. Do not treat a local or previously published `latest` tag as a completed compliance release.
